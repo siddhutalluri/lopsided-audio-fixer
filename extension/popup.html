@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Lopsided Audio Fixer</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #ffffff;
+        --text: #1d1d1f;
+        --muted: #6e6e73;
+        --track: #e5e5ea;
+        --surface: #f5f5f7;
+        --accent: #1d1d1f;
+        --accent-text: #ffffff;
+        --on: #1f8a4c;
+        --off: #9a9aa0;
+        --meter: #1d1d1f;
+        --error: #c4302b;
+        --focus: #0a84ff;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #1c1c1e;
+          --text: #f5f5f7;
+          --muted: #a1a1a6;
+          --track: #3a3a3c;
+          --surface: #2c2c2e;
+          --accent: #f5f5f7;
+          --accent-text: #1c1c1e;
+          --on: #32d074;
+          --off: #6e6e73;
+          --meter: #f5f5f7;
+          --error: #ff6961;
+          --focus: #0a84ff;
+        }
+      }
+      * { box-sizing: border-box; }
+      ::selection { background: var(--focus); color: #ffffff; }
+      body {
+        margin: 0;
+        width: 280px;
+        padding: 16px;
+        background: var(--bg);
+        color: var(--text);
+        font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      h1 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
+      .subtitle { margin: 2px 0 14px; color: var(--muted); font-size: 12px; }
+
+      .panel {
+        padding: 12px;
+        border: 1px solid var(--track);
+        border-radius: 10px;
+      }
+      .row { display: flex; align-items: center; gap: 8px; }
+      .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--off); flex: none; }
+      [data-state="on"] .dot { background: var(--on); }
+      .state { font-weight: 600; }
+      .mode { margin-left: auto; color: var(--muted); font-size: 12px; }
+
+      .meters { margin-top: 12px; display: grid; gap: 8px; }
+      .meter { display: grid; grid-template-columns: 12px 1fr; align-items: center; gap: 8px; }
+      .meter-label { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+      .track { height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; }
+      .fill { height: 100%; width: 0%; background: var(--meter); border-radius: 3px; transition: width 0.25s ease-out; }
+      [data-state="off"] .fill { background: var(--off); }
+
+      button {
+        display: block;
+        width: 100%;
+        margin-top: 12px;
+        padding: 9px 12px;
+        border: 0;
+        border-radius: 8px;
+        background: var(--accent);
+        color: var(--accent-text);
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+        transition: opacity 0.15s ease-out;
+      }
+      button:hover:not(:disabled) { opacity: 0.88; }
+      button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+      button:disabled { opacity: 0.45; cursor: default; }
+
+      .error { min-height: 16px; margin: 8px 0 0; color: var(--error); font-size: 12px; }
+      footer { margin-top: 10px; color: var(--muted); font-size: 11px; }
+    </style>
+  </head>
+  <body>
+    <h1>Lopsided Audio Fixer</h1>
+    <p class="subtitle">Plays one-sided audio in both ears.</p>
+
+    <div class="panel" id="panel" data-state="off">
+      <div class="row">
+        <span class="dot" aria-hidden="true"></span>
+        <span class="state" id="state">Off</span>
+        <span class="mode" id="mode"></span>
+      </div>
+
+      <div class="meters" aria-hidden="true">
+        <div class="meter">
+          <span class="meter-label">L</span>
+          <div class="track"><div class="fill" id="fill-left"></div></div>
+        </div>
+        <div class="meter">
+          <span class="meter-label">R</span>
+          <div class="track"><div class="fill" id="fill-right"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <button id="toggle" type="button">Fix this tab</button>
+    <p class="error" id="error" role="alert"></p>
+    <footer>Runs on this tab only. Nothing is downloaded or uploaded.</footer>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

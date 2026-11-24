@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Lopsided Audio Fixer",
+  "version": "0.1.0",
+  "description": "Fixes audio hard-panned to one channel so it plays in both ears. Works live on the tab you are listening to. Nothing is downloaded or uploaded.",
+  "permissions": ["tabCapture", "offscreen", "storage"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Lopsided Audio Fixer"
+  }
+}

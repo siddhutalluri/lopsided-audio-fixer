@@ -1,0 +1,14 @@
+{
+  "name": "lopsided-audio-fixer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Free web tool that finds audio stuck in one earphone and fixes it, or leaves it alone.",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/",
+    "assets": "node scripts/build-assets.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
