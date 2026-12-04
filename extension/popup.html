@@ -63,7 +63,8 @@
       .mode { margin-left: auto; color: var(--muted); font-size: 12px; }
 
       .meters { margin-top: 12px; display: grid; gap: 8px; }
-      .meter { display: grid; grid-template-columns: 12px 1fr; align-items: center; gap: 8px; }
+      .meter { display: grid; grid-template-columns: 12px 1fr 44px; align-items: center; gap: 8px; }
+      .meter-value { color: var(--muted); font-size: 11px; text-align: right; font-variant-numeric: tabular-nums; }
       .meter-label { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
       .track { height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; }
       .fill { height: 100%; width: 0%; background: var(--meter); border-radius: 3px; transition: width 0.25s ease-out; }
@@ -87,6 +88,13 @@
       button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
       button:disabled { opacity: 0.45; cursor: default; }
 
+      .override { display: flex; gap: 2px; margin-top: 12px; padding: 3px; background: var(--surface); border-radius: 8px; }
+      .opt { flex: 1; width: auto; margin: 0; padding: 7px 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 12px; font-weight: 600; }
+      .opt:hover:not(:disabled) { opacity: 1; color: var(--text); }
+      .opt[aria-pressed="true"] { background: var(--bg); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18); }
+      .hint { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+      .note { margin: 10px 0 0; color: var(--muted); font-size: 12px; }
+      .note:empty { display: none; }
       .error { min-height: 16px; margin: 8px 0 0; color: var(--error); font-size: 12px; }
       footer { margin-top: 10px; color: var(--muted); font-size: 11px; }
     </style>
@@ -106,15 +114,25 @@
         <div class="meter">
           <span class="meter-label">L</span>
           <div class="track"><div class="fill" id="fill-left"></div></div>
+          <span class="meter-value" id="value-left"></span>
         </div>
         <div class="meter">
           <span class="meter-label">R</span>
           <div class="track"><div class="fill" id="fill-right"></div></div>
+          <span class="meter-value" id="value-right"></span>
         </div>
       </div>
     </div>
 
+    <div class="override" role="group" aria-label="Which side plays in both ears">
+      <button type="button" class="opt" data-override="auto" aria-pressed="true">Auto</button>
+      <button type="button" class="opt" data-override="left" aria-pressed="false">Force left</button>
+      <button type="button" class="opt" data-override="right" aria-pressed="false">Force right</button>
+    </div>
+    <p class="hint" id="hint"></p>
+
     <button id="toggle" type="button">Fix this tab</button>
+    <p class="note" id="note"></p>
     <p class="error" id="error" role="alert"></p>
     <footer>Runs on this tab only. Nothing is downloaded or uploaded.</footer>
 

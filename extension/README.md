@@ -14,6 +14,16 @@ Fixes audio that is hard-panned to one channel so it plays in both ears. It work
 2. Click the extension icon, then **Fix this tab**.
 3. If one channel is silent, the audio is routed to both ears. Click **Stop fixing this tab** to turn it off.
 
+### When auto-detect misses
+
+Use the choice under the meters:
+
+- **Auto** (default) detects a lopsided recording by itself.
+- **Force left** plays the left side in both ears, immediately.
+- **Force right** plays the right side in both ears, immediately.
+
+Forcing turns detection off until you go back to Auto, and it applies at once (no 3 second wait). A choice made before pressing **Fix this tab** is applied when fixing starts. Stopping resets it to Auto. It does not apply to surround audio, which is never touched.
+
 ## Test without a real lopsided video
 
 Generate a test file that is only on the left channel (run from the project root):
@@ -36,15 +46,15 @@ Preserving is the default. A wrong repair can damage a recording, while leaving 
 
 | Input | Result |
 | --- | --- |
-| One channel near-silent (below -50 dB) and the other active for at least 90% of a 5 second window, median gap of 35 dB or more | **Repair**: active channel to both ears |
-| Normal, wide, uneven, or binaural stereo | Preserved |
+| One side carries at least 20 dB less energy than the other across the moments with sound, and is at least 10 dB lower in 90% of them | **Repair**: the louder side plays in both ears |
+| Normal, wide, or binaural stereo, and uneven mixes under 20 dB apart | Preserved |
 | Mono and dual mono | Preserved |
 | One channel only intermittently silent | Preserved |
 | More than 2 channels (surround, 5.1, 7.1, immersive) | Preserved, never analysed |
 | Both channels silent | Reported as "No sound on this tab" |
 | Tab with no capturable audio | Error shown in the popup |
 
-Nothing is repaired until a full 5 seconds of audio has been seen, so the first few seconds always play unchanged.
+Nothing is repaired until 3 seconds have been seen, and at least 1.2 seconds of that must be sound, so the first moments always play unchanged. Only moments with sound are judged, so pauses and quiet syllables in speech do not stop a repair. The comparison is between the two sides' energy, not a fixed silence level, so a hum or noise floor on the quiet side does not block a repair. Once a repair is on it stays through silent pauses, and it switches off within a few seconds if the muted side starts keeping up (for example when you open a different video). When the extension leaves a recording alone, the popup shows each side's level and the gap it measured.
 
 ## Limits (v0.1)
 
@@ -53,13 +63,19 @@ Nothing is repaired until a full 5 seconds of audio has been seen, so the first 
 
 - Chromium browsers only (Chrome, Edge, Brave). `tabCapture` is not available in Safari or Firefox.
 - Only one tab at a time.
-- No manual override yet (force mono or force left/right). Auto-detect only.
 - Some DRM-protected streams cannot be captured.
 - Auto-detect could misfire on content that is intentionally one-sided for long stretches.
 - Start/stop state is stored in session storage. If Chrome restarts the extension, the popup may show a stale state. Click **Stop** and then **Fix** to reset it.
 
+## Tests
+
+```
+node --test extension/test/
+```
+
+Runs the real detection logic over speech-like level readings: left-only and right-only speech (with and without a noise floor), steady music, pauses, switching between videos, and the cases that must never be repaired (stereo, dual mono, uneven, alternating, intermittent, very quiet).
+
 ## Next steps
 
-- Manual mode override in the popup.
 - Show the detected mode in the popup.
 - Icons for the toolbar.

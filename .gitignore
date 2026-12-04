@@ -2,3 +2,4 @@
 node_modules/
 .hallmark/
 *.log
+.impeccable/

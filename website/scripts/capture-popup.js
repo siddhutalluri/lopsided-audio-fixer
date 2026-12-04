@@ -43,7 +43,7 @@ for (const [name, session] of Object.entries(states)) {
   const target = path.join(out, `${name}.png`);
   const run = spawnSync(CHROME, [
     '--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=2',
-    '--window-size=280,236', '--virtual-time-budget=2000',
+    '--window-size=280,318', '--virtual-time-budget=2000',
     `--screenshot=${target}`, `file://${path.join(stage, `${name}.html`)}`
   ], { encoding: 'utf8', timeout: 60_000 });
   if (run.status !== 0 || !fs.existsSync(target)) {

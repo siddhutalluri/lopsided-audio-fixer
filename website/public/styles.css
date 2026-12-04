@@ -146,7 +146,7 @@
 .steps code { font-family: var(--font-outlier); font-size: 0.9em; }
 .ext__note { margin-top: var(--space-md); max-width: 46ch; font-size: var(--text-sm); color: color-mix(in oklab, var(--color-board-type) 72%, var(--color-board)); }
 .ext__shots { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-lg); }
-.ext__shots img { width: min(100%, 280px); aspect-ratio: 280 / 236; border-radius: 12px; box-shadow: 6px 5px 14px -6px oklch(var(--deep) / 0.6); }
+.ext__shots img { width: min(100%, 280px); aspect-ratio: 280 / 318; border-radius: 12px; box-shadow: 6px 5px 14px -6px oklch(var(--deep) / 0.6); }
 .board .lead { color: var(--color-board-type); }
 .board a:focus-visible, .board button:focus-visible { outline-color: var(--color-board-type); }
 

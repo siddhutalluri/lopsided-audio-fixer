@@ -16,7 +16,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   // The offscreen document reports the detected mode; store it for the popup.
   if (msg.target === 'background') {
-    if (msg.type === 'mode') chrome.storage.session.set({ mode: msg.mode });
+    if (msg.type === 'mode') chrome.storage.session.set({ mode: msg.mode, note: msg.note || null });
     if (msg.type === 'levels') chrome.storage.session.set({ levels: { left: msg.left, right: msg.right } });
     return false;
   }
@@ -29,6 +29,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         type: 'start',
         streamId: msg.streamId
       });
+    }
+    if (msg.type === 'override') {
+      try {
+        return await chrome.runtime.sendMessage({ target: 'offscreen', type: 'override', value: msg.value });
+      } catch {
+        return { ok: false, error: 'Fix this tab first, then choose a side.' };
+      }
     }
     if (msg.type === 'stop') {
       await chrome.runtime.sendMessage({ target: 'offscreen', type: 'stop' });
