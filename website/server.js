@@ -4,6 +4,9 @@
 //   POST /api/analyze?name=<file name>   body: the raw file  -> analysis JSON
 //   GET  /api/download/<id>/fixed        the repaired audio (M4A), when outcome is "fix"
 //   GET  /api/download/<id>/original     the original audio stream, copied untouched (MKA)
+//   GET  /api/download/<id>/left|right   force one side into both ears (M4A), plain stereo only
+//   GET  /api/play/<id>/<kind>           the same versions for the page's player (byte ranges for seeking);
+//                                        "original" plays an AAC listening copy, the download stays untouched
 //
 // Uploaded files live in a temporary folder and are deleted after 30 minutes.
 
@@ -15,7 +18,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { pipeline } = require('node:stream/promises');
 const { Transform } = require('node:stream');
-const { analyzeFile, renderFixed, extractOriginal, AnalysisError } = require('./lib/analyze');
+const { analyzeFile, renderFixed, extractOriginal, renderPreview, AnalysisError } = require('./lib/analyze');
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '127.0.0.1';
@@ -129,6 +132,7 @@ async function handleAnalyze(req, res, url) {
     await fsp.writeFile(path.join(dir, 'meta.json'), JSON.stringify({
       outcome: result.outcome,
       side: result.side || null,
+      canForce: Boolean(result.actions.force),
       audioIndex,
       name: safeBaseName(url.searchParams.get('name'))
     }));
@@ -141,7 +145,33 @@ async function handleAnalyze(req, res, url) {
   }
 }
 
-async function handleDownload(res, id, kind) {
+// Send a file, honouring a single byte range so the audio player can seek.
+function sendFile(req, res, file, size, headers) {
+  const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  if (!range || (range[1] === '' && range[2] === '')) {
+    res.writeHead(200, { ...SECURITY_HEADERS, ...headers, 'Accept-Ranges': 'bytes', 'Content-Length': size });
+    return fs.createReadStream(file).pipe(res);
+  }
+  let start = range[1] === '' ? size - Number(range[2]) : Number(range[1]);
+  let end = range[1] !== '' && range[2] !== '' ? Number(range[2]) : size - 1;
+  start = Math.max(0, start);
+  end = Math.min(end, size - 1);
+  if (start > end || start >= size) {
+    res.writeHead(416, { ...SECURITY_HEADERS, 'Content-Range': `bytes */${size}` });
+    return res.end();
+  }
+  res.writeHead(206, {
+    ...SECURITY_HEADERS, ...headers,
+    'Accept-Ranges': 'bytes',
+    'Content-Range': `bytes ${start}-${end}/${size}`,
+    'Content-Length': end - start + 1
+  });
+  return fs.createReadStream(file, { start, end }).pipe(res);
+}
+
+// mode "download": the files to keep. mode "play": the same audio for the page's
+// player, where "original" is an AAC listening copy (MKA does not play in browsers).
+async function handleFile(req, res, id, kind, mode) {
   const dir = path.join(JOBS_DIR, id);
   let meta;
   try {
@@ -152,19 +182,31 @@ async function handleDownload(res, id, kind) {
   if (kind === 'fixed' && meta.outcome !== 'fix') {
     return sendJson(res, 404, { code: 'no-fix', message: 'There is no repaired file for this recording.' });
   }
+  const forced = kind === 'left' || kind === 'right';
+  if (forced && !meta.canForce) {
+    return sendJson(res, 404, { code: 'no-force', message: 'This recording cannot be forced to one side.' });
+  }
+  const preview = mode === 'play' && kind === 'original';
 
   const input = path.join(dir, 'input.bin');
-  const output = path.join(dir, kind === 'fixed' ? 'fixed.m4a' : 'original.mka');
-  const downloadName = kind === 'fixed'
-    ? `${meta.name}-fixed.m4a`
-    : `${meta.name}-original-audio.mka`;
+  const output = path.join(dir,
+    preview ? 'preview-original.m4a'
+      : forced ? `forced-${kind}.m4a`
+        : kind === 'fixed' ? 'fixed.m4a' : 'original.mka');
+  const downloadName = forced
+    ? `${meta.name}-${kind}-in-both-ears.m4a`
+    : kind === 'fixed' ? `${meta.name}-fixed.m4a` : `${meta.name}-original-audio.mka`;
 
   try {
     await fsp.access(output).catch(async () => {
       if (!building.has(output)) {
-        const job = (kind === 'fixed'
-          ? renderFixed(input, output, meta.audioIndex, meta.side)
-          : extractOriginal(input, output, meta.audioIndex)
+        const job = (preview
+          ? renderPreview(input, output, meta.audioIndex)
+          : forced
+            ? renderFixed(input, output, meta.audioIndex, kind)
+            : kind === 'fixed'
+              ? renderFixed(input, output, meta.audioIndex, meta.side)
+              : extractOriginal(input, output, meta.audioIndex)
         ).finally(() => building.delete(output));
         building.set(output, job);
       }
@@ -177,14 +219,12 @@ async function handleDownload(res, id, kind) {
   }
 
   const stat = await fsp.stat(output);
-  res.writeHead(200, {
-    ...SECURITY_HEADERS,
-    'Content-Type': kind === 'fixed' ? 'audio/mp4' : 'audio/x-matroska',
-    'Content-Length': stat.size,
-    'Content-Disposition': `attachment; filename="${downloadName}"`,
+  const isMka = !preview && kind === 'original';
+  return sendFile(req, res, output, stat.size, {
+    'Content-Type': isMka ? 'audio/x-matroska' : 'audio/mp4',
+    'Content-Disposition': mode === 'play' ? 'inline' : `attachment; filename="${downloadName}"`,
     'Cache-Control': 'no-store'
   });
-  fs.createReadStream(output).pipe(res);
 }
 
 async function serveStatic(req, res, url) {
@@ -215,10 +255,12 @@ function createServer() {
   return http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');
-      const download = url.pathname.match(/^\/api\/download\/([0-9a-f-]{36})\/(fixed|original)$/);
+      const download = url.pathname.match(/^\/api\/download\/([0-9a-f-]{36})\/(fixed|original|left|right)$/);
+      const play = url.pathname.match(/^\/api\/play\/([0-9a-f-]{36})\/(fixed|original|left|right)$/);
 
       if (req.method === 'POST' && url.pathname === '/api/analyze') return await handleAnalyze(req, res, url);
-      if (req.method === 'GET' && download) return await handleDownload(res, download[1], download[2]);
+      if (req.method === 'GET' && download) return await handleFile(req, res, download[1], download[2], 'download');
+      if (req.method === 'GET' && play) return await handleFile(req, res, play[1], play[2], 'play');
       if (req.method === 'GET' || req.method === 'HEAD') return await serveStatic(req, res, url);
       return send(res, 405, 'Method not allowed');
     } catch (err) {

@@ -3,8 +3,12 @@
 //
 // Policy: preserve by default. Repair only a sustained, clear hard pan in
 // conventional two-channel audio. Everything uncertain is left untouched.
+// The rule is the same one the Chrome extension uses: one side carries at least
+// 20 dB less energy than the other across the moments with sound, and is at
+// least 10 dB lower in 90% of them. A hum or noise floor on the quiet side
+// therefore does not block a repair.
 //
-//   fix       one channel silent, the other carries the recording
+//   fix       one side much quieter than the other all the time, the other carries the recording
 //   preserve  normal, wide, uneven, binaural stereo; mono; surround; Dolby/DTS
 //   silent    both channels silent, nothing to repair
 //   (error)   no audio track, unreadable or undecodable file
@@ -15,10 +19,11 @@ const ANALYSIS_RATE = 8000;                  // Hz; plenty for level analysis, f
 const TICK_FRAMES = ANALYSIS_RATE / 10;      // one level reading per 100 ms
 const TICK_SECONDS = TICK_FRAMES / ANALYSIS_RATE;
 
-const QUIET_DB = -50;          // a channel below this counts as silent
-const ACTIVE_DB = -40;         // a channel above this counts as carrying sound
-const MIN_GAP_DB = 35;         // median level gap required before repairing
-const REPAIR_SHARE = 0.9;      // share of the sound the pattern must hold for
+const QUIET_DB = -50;          // both sides below this means silence
+const AUDIBLE_DB = -35;        // a moment counts as sound when either side is above this
+const MIN_GAP_DB = 20;         // the louder side must carry this much more energy than the other
+const TICK_GAP_DB = 10;        // and be at least this far above it in most moments with sound
+const REPAIR_SHARE = 0.9;      // share of moments with sound the pattern must hold for
 const SILENT_SHARE = 0.95;     // share of the file both channels must be silent
 const MIN_CONTENT_TICKS = 30;  // under 3 seconds of sound is too little to judge
 const TIMELINE_POINTS = 160;
@@ -149,8 +154,11 @@ function median(values) {
   return sorted[Math.floor(sorted.length / 2)];
 }
 
-// left and right are per-100 ms level readings in dB. Only a consistent pattern
-// across the sound in the file counts; a single odd moment never triggers a repair.
+// left and right are per-100 ms level readings in dB. Only moments that contain
+// sound are judged, so pauses and quiet syllables do not stop a repair, and the
+// sides are compared by energy, so a hum floor on the quiet side does not either.
+const powerOf = (db) => Math.pow(10, db / 10);
+
 function classify(left, right) {
   const n = left.length;
 
@@ -160,57 +168,62 @@ function classify(left, right) {
     return {
       outcome: 'silent',
       code: 'silent',
+      gapDb: null,
       reason: 'Both channels are silent, so there is nothing to repair.'
     };
   }
 
-  const content = [];
-  for (let i = 0; i < n; i++) if (Math.max(left[i], right[i]) > ACTIVE_DB) content.push(i);
+  const audible = [];
+  for (let i = 0; i < n; i++) if (Math.max(left[i], right[i]) > AUDIBLE_DB) audible.push(i);
 
-  if (content.length < MIN_CONTENT_TICKS) {
+  if (audible.length < MIN_CONTENT_TICKS) {
     return {
       outcome: 'preserve',
       code: 'too-little-sound',
+      gapDb: null,
       reason: 'There is too little sound to judge. Nothing was changed.'
     };
   }
 
-  const share = (test) => content.filter(test).length / content.length;
-  const leftShare = share((i) => left[i] > ACTIVE_DB && right[i] < QUIET_DB);
-  const rightShare = share((i) => right[i] > ACTIVE_DB && left[i] < QUIET_DB);
-  const gap = median(content.map((i) => left[i] - right[i]));
+  let leftPower = 0;
+  let rightPower = 0;
+  for (const i of audible) { leftPower += powerOf(left[i]); rightPower += powerOf(right[i]); }
+  const louderIsLeft = leftPower >= rightPower;
+  const gap = 10 * Math.log10(Math.max(leftPower, rightPower) / Math.max(1e-12, Math.min(leftPower, rightPower)));
+  const gapDb = Math.round(Math.min(gap, 99));
+  const consistent = audible.filter((i) => (louderIsLeft ? left[i] - right[i] : right[i] - left[i]) >= TICK_GAP_DB).length / audible.length;
 
-  if (leftShare >= REPAIR_SHARE && gap >= MIN_GAP_DB) {
+  const loud = louderIsLeft ? 'left' : 'right';
+  const quiet = louderIsLeft ? 'right' : 'left';
+
+  if (gap >= MIN_GAP_DB && consistent >= REPAIR_SHARE) {
+    const quietAvg = 10 * Math.log10(Math.max(1e-12, (louderIsLeft ? rightPower : leftPower) / audible.length));
+    const how = quietAvg <= -60 ? 'is silent' : `is ${gapDb} dB quieter`;
     return {
       outcome: 'fix',
-      code: 'hard-pan-left',
-      side: 'left',
-      reason: `The right channel is silent for ${Math.round(leftShare * 100)}% of the sound. ` +
-        'The left channel carries the recording, so it now plays in both ears.'
-    };
-  }
-  if (rightShare >= REPAIR_SHARE && gap <= -MIN_GAP_DB) {
-    return {
-      outcome: 'fix',
-      code: 'hard-pan-right',
-      side: 'right',
-      reason: `The left channel is silent for ${Math.round(rightShare * 100)}% of the sound. ` +
-        'The right channel carries the recording, so it now plays in both ears.'
+      code: `hard-pan-${loud}`,
+      side: loud,
+      gapDb,
+      reason: `The ${quiet} channel ${how} for ${Math.round(consistent * 100)}% of the sound. ` +
+        `The ${loud} channel carries the recording, so it now plays in both ears.`
     };
   }
 
-  const bothActive = share((i) => left[i] > ACTIVE_DB && right[i] > ACTIVE_DB);
-  if (bothActive >= 0.5) {
+  if (gap < TICK_GAP_DB) {
     return {
       outcome: 'preserve',
       code: 'both-active',
+      gapDb,
       reason: 'Both channels carry sound, so nothing looks broken. Your audio is left as it is.'
     };
   }
   return {
     outcome: 'preserve',
     code: 'uneven',
-    reason: 'One side is quieter, but not clearly broken. A deliberate stereo mix looks the same, so nothing was changed.'
+    gapDb,
+    reason: gap < MIN_GAP_DB
+      ? `One side is ${gapDb} dB quieter, which is not enough to call it broken (a fix needs ${MIN_GAP_DB}). Nothing was changed.`
+      : 'One side is quieter only part of the time, so nothing was changed.'
   };
 }
 
@@ -279,11 +292,19 @@ async function analyzeFile(file) {
     ? `This file has ${audio.length} audio tracks. Track ${audioIndex + 1} (the default) was checked.`
     : null;
 
-  const base = { file: fileInfo, note, levels: null, correlation: null, timeline: null };
+  // Like the extension's Force left / Force right: available for plain two-channel
+  // audio only. Never for Dolby/DTS or surround, which are never re-mixed.
+  const canForce = channels === 2 && !DOLBY_CODECS.has(fileInfo.codec);
+
+  const base = { file: fileInfo, note, levels: null, correlation: null, timeline: null, gapDb: null };
   const result = (extra) => ({
     ...base,
     ...extra,
-    actions: { fixed: extra.outcome === 'fix', original: true }
+    actions: {
+      fixed: extra.outcome === 'fix',
+      original: true,
+      force: canForce && extra.outcome !== 'silent'
+    }
   });
 
   // Dolby / DTS: never decode and re-encode. Keep the original bitstream.
@@ -341,11 +362,23 @@ async function extractOriginal(input, output, audioIndex) {
   ], TOOL_TIMEOUT_MS);
 }
 
+// A listening copy for the browser player: AAC in M4A, mixed to two channels.
+// Only for playback on the page; the original download stays a bit-for-bit copy.
+async function renderPreview(input, output, audioIndex) {
+  await runCapture('ffmpeg', [
+    '-nostdin', '-y', '-v', 'error', '-i', input,
+    '-map', `0:a:${audioIndex}`, '-vn', '-sn', '-dn',
+    '-ac', '2', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart',
+    '-f', 'ipod', output
+  ], TOOL_TIMEOUT_MS);
+}
+
 module.exports = {
   AnalysisError,
   analyzeFile,
   classify,
   renderFixed,
   extractOriginal,
-  constants: { QUIET_DB, ACTIVE_DB, MIN_GAP_DB, REPAIR_SHARE, SILENT_SHARE, MIN_CONTENT_TICKS }
+  renderPreview,
+  constants: { QUIET_DB, AUDIBLE_DB, MIN_GAP_DB, TICK_GAP_DB, REPAIR_SHARE, SILENT_SHARE, MIN_CONTENT_TICKS }
 };

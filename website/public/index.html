@@ -3,224 +3,218 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Lopsided Audio Fixer: fix audio that plays in only one ear</title>
+  <title>LeftRight: fix audio stuck in one ear</title>
   <meta name="description" content="A free tool that finds audio stuck in one earphone and plays it in both ears. Upload a video or podcast, or use the Chrome extension. Anything that is not clearly broken is left untouched.">
-  <meta property="og:title" content="Lopsided Audio Fixer">
-  <meta property="og:description" content="Fix audio stuck in one ear. Upload a file or use the Chrome extension. Anything that is not clearly broken is left untouched.">
+  <meta property="og:title" content="LeftRight: fix audio stuck in one ear">
+  <meta property="og:description" content="Drop in a file. If one ear is silent, we fix it. Free, no account.">
   <meta property="og:type" content="website">
+  <meta name="theme-color" content="#07080a">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="preconnect" href="https://api.fontshare.com">
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600&amp;display=swap" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400&amp;display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css">
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/site.css">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
 
-  <!-- Ink texture for the pressed "Fixed" word. Decorative. -->
-  <svg class="visually-hidden" width="0" height="0" aria-hidden="true" focusable="false">
-    <filter id="press" x="-6%" y="-12%" width="112%" height="128%">
-      <feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="2" seed="4" result="noise"/>
-      <feColorMatrix in="noise" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -0.9 1.35" result="mask"/>
-      <feComposite in="SourceGraphic" in2="mask" operator="in" result="ink"/>
-      <feOffset in="SourceAlpha" dx="-1" dy="-1.2" result="wall"/>
-      <feComposite in="SourceAlpha" in2="wall" operator="out" result="edge"/>
-      <feColorMatrix in="edge" type="matrix" values="0 0 0 0 0.25  0 0 0 0 0.12  0 0 0 0 0.08  0 0 0 0.55 0" result="shade"/>
-      <feMerge><feMergeNode in="ink"/><feMergeNode in="shade"/></feMerge>
-    </filter>
-  </svg>
+  <canvas class="scene" id="scene" aria-hidden="true"></canvas>
+  <div class="vignette" aria-hidden="true"></div>
 
-  <header class="nav">
-    <div class="container nav__inner">
-      <a class="brand" href="#top">
-        <svg class="brand__mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-          <rect x="3" y="3" width="7" height="18" rx="3.5" fill="currentColor"/>
-          <rect x="14" y="9" width="7" height="12" rx="3.5" fill="currentColor"/>
-        </svg>
-        <span>Lopsided Audio Fixer</span>
-      </a>
-      <nav class="nav__links" aria-label="Main">
-        <a href="#how">How it decides</a>
-        <a href="#extension">Chrome extension</a>
-      </nav>
-    </div>
-  </header>
+  <nav class="nav" aria-label="Main">
+    <a class="brand" href="#top">
+      <span class="brand-dots" aria-hidden="true"><span class="dot dot--l"></span><span class="dot dot--r"></span></span>
+      <span><span class="c-l">Left</span><span class="c-r">Right</span></span>
+    </a>
+    <a class="nav-link" href="#rule">How it decides</a>
+    <a class="nav-link" href="#ext">Chrome extension</a>
+    <a class="nav-cta" href="#top" data-pick>Check a file</a>
+  </nav>
 
-  <main id="main">
-    <section class="hero" id="top" aria-labelledby="hero-title">
-      <div class="container hero__grid">
-        <div class="hero__text">
-          <h1 id="hero-title">Fix audio stuck in one ear.</h1>
-          <p class="lead">Drop in a file. If one ear is silent, we fix it.</p>
-          <div class="hero__actions">
-            <button class="btn btn--ink" type="button" data-pick>Choose a file</button>
-            <a class="btn btn--card" href="#extension">Get the Chrome extension</a>
+  <main class="main" id="main">
+    <!-- 01 Hero: the tool -->
+    <section class="sec sec--hero" id="top" aria-labelledby="hero-title">
+      <div class="hero">
+        <div class="hero-shade" aria-hidden="true"></div>
+        <div class="eyebrow c-l" data-reveal>FREE · NO ACCOUNT · BUILT WITH FFMPEG</div>
+        <h1 class="h1" id="hero-title" data-reveal data-delay="0.1">Fix audio stuck in <span class="glow-l">one ear.</span></h1>
+        <p class="lead" data-reveal data-delay="0.2">Drop in a file. If one ear is silent, we fix it.</p>
+
+        <div class="tool glass" id="tool" data-state="idle" data-reveal data-delay="0.3">
+          <!-- idle -->
+          <div class="panel" data-panel="idle">
+            <div class="drop" id="drop">
+              <span class="drop-title">Drop a video or audio file here</span>
+              <span class="drop-sub">or click to choose one, up to 250 MB</span>
+              <span class="drop-formats">MP4 · MOV · MKV · WebM · MP3 · M4A · WAV · FLAC · OGG</span>
+              <input class="drop-input" type="file" id="file-input" aria-label="Choose a video or audio file" accept="audio/*,video/*,.mkv,.mka,.m4a,.flac,.opus,.ogg,.wav">
+            </div>
+          </div>
+
+          <!-- working -->
+          <div class="panel" data-panel="working" hidden>
+            <strong class="tool-name" id="work-name">Your file</strong>
+            <div class="progress" role="progressbar" aria-labelledby="work-status" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="work-progress">
+              <span class="progress-bar" id="work-bar"></span>
+            </div>
+            <p class="muted" id="work-status" role="status">Uploading</p>
+          </div>
+
+          <!-- result -->
+          <div class="panel" data-panel="done" hidden>
+            <div class="result-head">
+              <span class="dot" id="res-dot" aria-hidden="true"></span>
+              <strong class="result-title" id="res-title" tabindex="-1">Fixed</strong>
+            </div>
+            <p class="result-file" id="res-file"></p>
+            <p class="result-reason" id="res-reason"></p>
+            <div class="toggle" id="res-view" role="group" aria-label="Show the levels" hidden>
+              <button type="button" data-view="before" aria-pressed="true">Before</button>
+              <button type="button" data-view="after" aria-pressed="false">After</button>
+            </div>
+            <div class="levels" id="res-levels"></div>
+            <div class="listen" id="res-listen" hidden>
+              <p class="listen-label" id="listen-label">Playing: fixed audio</p>
+              <audio class="player" id="res-audio" controls preload="metadata"></audio>
+            </div>
+            <p class="result-note" id="res-note" hidden></p>
+            <div class="actions" id="res-actions">
+              <a class="btn btn--l" id="dl-primary" href="#" download>Download fixed audio</a>
+              <a class="btn btn--ghost" id="dl-secondary" href="#" download hidden>Download original audio</a>
+            </div>
+            <div class="force" id="res-force" hidden>
+              <p class="force-intro">Not what you hear? Pick a side for both ears:</p>
+              <div class="force-row">
+                <span class="force-name c-l">Force left</span>
+                <button class="mini" type="button" data-play="left" aria-label="Play the left side in both ears">Play</button>
+                <a class="mini" id="dl-left" href="#" download aria-label="Download the left side in both ears">Download</a>
+              </div>
+              <div class="force-row">
+                <span class="force-name c-r">Force right</span>
+                <button class="mini" type="button" data-play="right" aria-label="Play the right side in both ears">Play</button>
+                <a class="mini" id="dl-right" href="#" download aria-label="Download the right side in both ears">Download</a>
+              </div>
+            </div>
+            <button class="text-btn" type="button" data-reset>Check another file</button>
+          </div>
+
+          <!-- error -->
+          <div class="panel" data-panel="error" hidden>
+            <div class="result-head">
+              <span class="dot dot--err" aria-hidden="true"></span>
+              <strong class="result-title" id="err-title" tabindex="-1">Can’t process</strong>
+            </div>
+            <p class="result-reason" id="err-message"></p>
+            <p class="result-note">Files with sound work: MP4, MOV, MKV, WebM, MP3, M4A, WAV, FLAC or OGG.</p>
+            <button class="btn btn--ghost" type="button" data-reset>Try another file</button>
           </div>
         </div>
 
-        <div class="hero__visual">
-          <div class="sheet tool" id="tool" data-state="idle">
-            <div class="tool__panel" data-panel="idle">
-              <strong class="tool__title">Check a file</strong>
-              <div class="drop" id="drop">
-                <span class="drop__main">Drop a video or audio file here</span>
-                <span class="drop__hint">or click to choose one, up to 250 MB</span>
-                <input class="drop__input" type="file" id="file-input" aria-label="Choose a video or audio file" accept="audio/*,video/*,.mkv,.mka,.m4a,.flac,.opus,.ogg,.wav">
-              </div>
-              <p class="tool__row">No file handy? <button class="link-btn" type="button" data-sample="lopsided-left.m4a">Try a sample</button></p>
-            </div>
+        <div class="row" data-reveal data-delay="0.4">
+          <button class="btn btn--l btn--glow" type="button" data-sample="lopsided-left.m4a">No file handy? Try a sample</button>
+          <span class="muted small">Files are deleted after 30 minutes.</span>
+        </div>
+      </div>
+    </section>
 
-            <div class="tool__panel" data-panel="working" hidden>
-              <strong class="tool__title" id="work-name">Your file</strong>
-              <div class="progress" role="progressbar" aria-labelledby="work-status" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="work-progress">
-                <span class="progress__bar" id="work-bar"></span>
-              </div>
-              <p class="tool__status" id="work-status" role="status">Uploading</p>
-            </div>
+    <!-- 02 Before / after -->
+    <section class="sec sec--sample" id="sample" aria-labelledby="sample-title">
+      <div class="col col--right">
+        <div class="eyebrow" data-reveal>01 — KEEP SCROLLING</div>
+        <h2 class="h2" id="sample-title" data-reveal data-delay="0.1">Same recording, <span class="glow-r">both ears.</span></h2>
+        <p class="body" data-reveal data-delay="0.2">A sample tone that sits only in the left channel, before and after the fix.</p>
+        <div class="pair" data-reveal data-delay="0.3">
+          <div class="glass card-db">
+            <span class="mono c-l">L</span>
+            <span class="db" id="sample-l">-15 dB</span>
+          </div>
+          <div class="glass card-db card-db--r" id="sample-r-card">
+            <span class="mono c-r">R</span>
+            <span class="db" id="sample-r">silent</span>
+          </div>
+        </div>
+        <div data-reveal data-delay="0.4"><button class="text-btn" type="button" data-sample="lopsided-left.m4a" data-scroll>Run this sample through the tool</button></div>
+      </div>
+    </section>
 
-            <div class="tool__panel" data-panel="done" hidden>
-              <div class="result__head">
-                <p class="stamp" id="res-word" tabindex="-1">Fixed</p>
-                <p class="result__file" id="res-file"></p>
-              </div>
-              <p class="result__reason" id="res-reason"></p>
-              <fieldset class="seg" id="res-view" hidden>
-                <legend class="visually-hidden">Show the levels</legend>
-                <input class="visually-hidden" type="radio" name="view" id="view-before" value="before" checked>
-                <label for="view-before">Before</label>
-                <input class="visually-hidden" type="radio" name="view" id="view-after" value="after">
-                <label for="view-after">After</label>
-              </fieldset>
-              <div class="levels" id="res-levels"></div>
-              <p class="result__note" id="res-note" hidden></p>
-              <div class="result__actions" id="res-actions">
-                <a class="btn btn--ink" id="dl-primary" href="#" download></a>
-                <a class="btn btn--card" id="dl-secondary" href="#" download hidden></a>
-              </div>
-              <button class="link-btn" type="button" data-reset>Check another file</button>
-            </div>
-
-            <div class="tool__panel" data-panel="error" hidden>
-              <p class="stamp stamp--plain" id="err-title" tabindex="-1">That did not work</p>
-              <p class="result__reason" id="err-message"></p>
-              <p class="result__note">Files with sound work: MP4, MOV, MKV, WebM, MP3, M4A, WAV, FLAC or OGG.</p>
-              <div class="result__actions">
-                <button class="btn btn--card" type="button" data-reset>Try another file</button>
-              </div>
-            </div>
+    <!-- 03 In / out -->
+    <section class="sec" aria-labelledby="deal-title">
+      <div class="wide">
+        <div class="eyebrow" data-reveal>02 — THE DEAL</div>
+        <h2 class="h2 h2--wide" id="deal-title" data-reveal data-delay="0.1">What goes in, what comes back</h2>
+        <div class="deal">
+          <div class="glass deal-card" data-reveal data-delay="0.15">
+            <span class="mono c-l tag">IN</span>
+            <span class="deal-title">Any file with sound</span>
+            <span class="deal-body">MP4, MOV, MKV, WebM, MP3, M4A, WAV, FLAC or OGG. No YouTube links: downloading from YouTube breaks its terms.</span>
+          </div>
+          <div class="glass deal-card" data-reveal data-delay="0.25">
+            <span class="mono c-l tag">OUT</span>
+            <span class="deal-title">One audio file back</span>
+            <span class="deal-body">An M4A with the sound in both ears, or your original audio untouched. The video is not re-made.</span>
+          </div>
+          <div class="glass deal-card" data-reveal data-delay="0.35">
+            <span class="mono c-l tag">KEPT</span>
+            <span class="deal-title">Nothing kept</span>
+            <span class="deal-body">Files are deleted after 30 minutes. No account, no tracking.</span>
           </div>
         </div>
       </div>
     </section>
 
-    <section class="band band--s" aria-labelledby="inout-title">
-      <div class="container">
-        <h2 id="inout-title">What goes in, what comes back</h2>
-        <dl class="ledger">
-          <div class="ledger__row">
-            <dt>Any file with sound</dt>
-            <dd>MP4, MOV, MKV, WebM, MP3, M4A, WAV, FLAC or OGG. No YouTube links: downloading from YouTube breaks its terms.</dd>
+    <!-- 04 The rule -->
+    <section class="sec sec--rule" id="rule" aria-labelledby="rule-title">
+      <div class="col col--right col--rule">
+        <div class="eyebrow" data-reveal>03 — HOW IT DECIDES</div>
+        <h2 class="h2" id="rule-title" data-reveal data-delay="0.1">It only fixes what is clearly broken</h2>
+        <p class="body" data-reveal data-delay="0.2">We act only when one side carries at least <b class="num c-r">20 dB</b> less sound than the other, in <b class="num">90%</b> of the moments with sound. A hum on the quiet side does not stop the fix. The Chrome extension uses the same rule.</p>
+        <div class="outcomes">
+          <div class="glass outcome" data-reveal data-delay="0.3">
+            <span class="outcome-title"><span class="dot dot--l"></span>Fixed</span>
+            <span class="outcome-body">One side stays far quieter while the other carries the sound. We copy that side to both ears.</span>
           </div>
-          <div class="ledger__row">
-            <dt>One audio file back</dt>
-            <dd>An M4A with the sound in both ears, or your original audio untouched. The video is not re-made.</dd>
+          <div class="glass outcome" data-reveal data-delay="0.38">
+            <span class="outcome-title"><span class="dot dot--muted"></span>Left as it is</span>
+            <span class="outcome-body">Both sides already carry sound, or it is surround or Dolby. Your original audio comes back untouched.</span>
           </div>
-          <div class="ledger__row">
-            <dt>Nothing kept</dt>
-            <dd>Files are deleted after 30 minutes. No account, no tracking.</dd>
+          <div class="glass outcome" data-reveal data-delay="0.46">
+            <span class="outcome-title"><span class="dot dot--r"></span>Force a side</span>
+            <span class="outcome-body">If the check gets it wrong, choose Force left or Force right in the result.</span>
           </div>
-        </dl>
-      </div>
-    </section>
-
-    <section class="band band--well band--l" aria-labelledby="ba-title">
-      <div class="container">
-        <h2 id="ba-title">Same recording, both ears</h2>
-        <p class="lead">A sample tone that sits only in the left channel, before and after the fix.</p>
-        <div class="ba">
-          <figure class="sheet ba__sheet">
-            <figcaption>Before</figcaption>
-            <div class="levels levels--tall" data-levels="before"></div>
-          </figure>
-          <figure class="sheet ba__sheet">
-            <figcaption>After</figcaption>
-            <div class="levels levels--tall" data-levels="after"></div>
-          </figure>
-        </div>
-        <p class="ba__action"><button class="link-btn" type="button" data-sample="lopsided-left.m4a">Run this sample through the tool</button></p>
-      </div>
-    </section>
-
-    <section class="band" id="how" aria-labelledby="how-title">
-      <div class="container">
-        <h2 id="how-title">It only fixes what is clearly broken</h2>
-        <div class="switch" data-switch>
-          <div class="seg" role="tablist" aria-label="Possible outcomes">
-            <button type="button" role="tab" id="tab-fixed" aria-selected="true" aria-controls="panel-fixed">Fixed</button>
-            <button type="button" role="tab" id="tab-kept" aria-selected="false" aria-controls="panel-kept" tabindex="-1">Left as it is</button>
-            <button type="button" role="tab" id="tab-error" aria-selected="false" aria-controls="panel-error" tabindex="-1">Can&rsquo;t process</button>
-          </div>
-
-          <div class="outcome outcome--stack" role="tabpanel" id="panel-fixed" aria-labelledby="tab-fixed">
-            <p class="outcome__text">One side stays silent while the other carries the sound. We copy that side to both ears.</p>
-            <dl class="figures">
-              <div><dt>Silent side below</dt><dd class="fig">-50 dB</dd></div>
-              <div><dt>Sound side above</dt><dd class="fig">-40 dB</dd></div>
-              <div><dt>Of the sound</dt><dd class="fig">90%</dd></div>
-            </dl>
-          </div>
-
-          <div class="outcome" role="tabpanel" id="panel-kept" aria-labelledby="tab-kept">
-            <p class="outcome__text">Normal and wide stereo, mono, uneven mixes, binaural recordings, surround and Dolby are never changed. You can download your original audio back, untouched.</p>
-            <div class="sheet outcome__visual">
-              <div class="levels levels--tall" data-levels="kept"></div>
-              <button class="link-btn" type="button" data-sample="normal-stereo.m4a">Run this sample through the tool</button>
-            </div>
-          </div>
-
-          <div class="outcome" role="tabpanel" id="panel-error" aria-labelledby="tab-error">
-            <p class="outcome__text">A file with no audio track, a damaged file, or audio that is silent from start to finish. Nothing is made, and we say why.</p>
-            <div class="sheet outcome__visual">
-              <p class="sample-error">This file has no audio track, so there is nothing to fix.</p>
-              <button class="link-btn" type="button" data-sample="no-audio.mp4">Run this sample through the tool</button>
-            </div>
+          <div class="glass outcome" data-reveal data-delay="0.54">
+            <span class="outcome-title"><span class="dot dot--err"></span>Can’t process</span>
+            <span class="outcome-body">No usable audio track, or a format we can’t read.</span>
           </div>
         </div>
       </div>
     </section>
 
-    <section class="band board" id="extension" aria-labelledby="ext-title">
-      <div class="container ext">
-        <div class="ext__text">
-          <h2 id="ext-title">Fix it while you watch</h2>
-          <p class="lead">The Chrome extension fixes the tab you are playing, live.</p>
-          <p class="ext__action"><a class="btn btn--card" href="/downloads/lopsided-audio-fixer-extension.zip" download>Download the extension</a></p>
-          <ol class="steps">
-            <li>Unzip it.</li>
-            <li>Open <code>chrome://extensions</code>, turn on Developer mode.</li>
-            <li>Choose Load unpacked, pick the folder.</li>
-          </ol>
-          <p class="ext__note">Nothing is uploaded. Not on the Chrome Web Store yet.</p>
-        </div>
-        <div class="ext__shots">
-          <img src="/img/popup-off.png" width="280" height="318" alt="The extension popup with fixing switched off">
-          <img src="/img/popup-fixing.png" width="280" height="318" alt="The extension popup fixing a tab: left channel playing in both ears, left meter full, right meter empty, with Auto, Force left and Force right choices">
+    <!-- 05 Extension -->
+    <section class="sec sec--ext" id="ext" aria-labelledby="ext-title">
+      <div class="col">
+        <div class="eyebrow" data-reveal>04 — CHROME EXTENSION</div>
+        <h2 class="h2" id="ext-title" data-reveal data-delay="0.1">Fix it while you watch</h2>
+        <p class="body" data-reveal data-delay="0.2">The Chrome extension fixes the tab you are playing, live. It has the same Force left and Force right choices.</p>
+        <div class="row" data-reveal data-delay="0.3">
+          <a class="btn btn--outline" href="/downloads/lopsided-audio-fixer-extension.zip" download>Download the extension</a>
+          <span class="muted small">Nothing is uploaded. Not on the Chrome Web Store yet.</span>
         </div>
       </div>
     </section>
+    <section class="sec--steps" aria-label="How to install the extension">
+      <ol class="steps">
+        <li class="glass step" data-reveal data-delay="0.1"><span class="mono c-l step-n">01</span><span>Unzip it.</span></li>
+        <li class="glass step" data-reveal data-delay="0.2"><span class="mono c-l step-n">02</span><span>Open <code>chrome://extensions</code>, turn on Developer mode.</span></li>
+        <li class="glass step" data-reveal data-delay="0.3"><span class="mono c-l step-n">03</span><span>Choose Load unpacked, pick the folder.</span></li>
+      </ol>
+    </section>
 
+    <!-- 06 Finale -->
+    <section class="sec sec--finale" aria-labelledby="finale-title">
+      <h2 class="h-finale" id="finale-title" data-reveal>Fix what is broken.<br><span class="dim">Leave the rest alone.</span></h2>
+      <a class="btn btn--light" href="#top" data-pick data-reveal data-delay="0.15">Check a file</a>
+      <span class="muted small" data-reveal data-delay="0.25">Free, no account. Built with ffmpeg.</span>
+    </section>
   </main>
-
-  <footer class="foot">
-    <div class="container">
-      <p class="foot__statement">Fix what is broken. Leave the rest alone.</p>
-      <div class="foot__row">
-        <a class="foot__top" href="#top">Check a file</a>
-        <p class="foot__legal">Free, no account. Built with ffmpeg.</p>
-      </div>
-    </div>
-  </footer>
 
   <script src="/app.js"></script>
 </body>
